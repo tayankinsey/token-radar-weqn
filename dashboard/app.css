@@ -136,6 +136,7 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--accent) 8%
 .detail-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--step-3); margin-top: var(--step-5); padding-top: var(--step-4); border-top: 1px solid var(--border); }
 .detail-nav .button { max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-nav .button[disabled] { opacity: 0.45; cursor: default; }
+.detail-download { margin-top: var(--step-4); }
 .steps b { display: block; font-weight: 500; }
 .cost { color: var(--muted); font-size: 12px; font-family: var(--font-num); }
 

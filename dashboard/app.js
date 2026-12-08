@@ -316,7 +316,7 @@
     var g = box.growth;
     return el('section', { class: 'panel insights' },
       el('h2', { text: 'Board at a glance' }),
-      el('p', { class: 'sub', text: 'Computed from the scored rows themselves: ' + box.watchlist_rows + ' watchlist rows, ' + box.early_rows + ' early rows, ' + fmtUsd(box.total_implied_usd) + ' total implied value, a median row at ' + fmtUsd(box.median_implied_usd) + '.' }),
+      el('p', { class: 'sub', text: 'Computed from the scored rows themselves: ' + box.watchlist_rows + ' watchlist rows, ' + box.early_rows + ' early rows, ' + fmtUsd(box.total_implied_usd) + ' total implied value, a median row at ' + fmtUsd(box.median_implied_usd) + '. The ten strongest rows hold ' + box.top10_share_pct + '% of that value across ' + box.chains_spanned + ' chains (concentration ' + box.concentration_hhi + ' of 10000).' }),
       el('div', { class: 'insight-grid' },
         el('div', null, el('h3', { text: 'By category, total implied' }), catRows),
         el('div', null,
@@ -380,6 +380,19 @@
         var tail = at >= 0 ? s.slice(at + 1) : '';
         return el('li', null, el('b', { text: action }), el('span', { class: 'cost', text: tail }));
       }))
+    ));
+    var planText = row.name + ' farm plan (Token Radar)\n\n' + steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n\n');
+    dialog.appendChild(el('div', { class: 'detail-download' },
+      el('button', { class: 'button', type: 'button', text: 'Download farm plan (.txt)', onclick: function () {
+        var blob = new Blob([planText], { type: 'text/plain;charset=utf-8' });
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = row.slug + '-farm-plan.txt';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      } })
     ));
     var list = sortedRows(rows());
     var at = -1;

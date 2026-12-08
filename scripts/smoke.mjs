@@ -39,6 +39,13 @@ function sha256(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
+/** Width and height from a PNG's IHDR header, or null when the file is not a whole PNG head. */
+function pngSize(file) {
+  const head = readFileSync(file).subarray(0, 24);
+  if (head.length < 24 || head.readUInt32BE(0) !== 0x89504e47) return null;
+  return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
+}
+
 /** Run the entry once into a fresh temporary directory and return that directory. */
 function runOnce(label) {
   const outDir = mkdtempSync(join(tmpdir(), `token-radar-smoke-${label}-`));
@@ -113,6 +120,11 @@ try {
       && r.farm_steps.every((s) => s.trim().length >= 20 && s.trim().length <= 600)),
     'a row has under 3 or over 12 steps, or a step outside 20-600 trimmed characters',
   );
+  check(
+    'every farm step states cost and time',
+    rows.every((r) => r.farm_steps.every((s) => s.includes(' Cost: ') && s.includes(' Time: '))),
+    'a farm step is missing its Cost: or Time: clause, which the dashboard detail view relies on',
+  );
 
   const dossierBytes = statSync(join(first, 'dossier.json')).size;
   check('dossier within cap', dossierBytes <= 1_572_864, `${dossierBytes} bytes, gate allows 1572864`);
@@ -123,6 +135,17 @@ try {
     'screenshot sizes and names',
     shots.every((s) => statSync(s.full).size <= 524_288 && /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(s.rel.split('/').pop())),
     'a screenshot is past 512 KiB or carries a name the dossier refuses',
+  );
+  check(
+    'screenshot dimensions inside gate bounds',
+    shots.every((s) => {
+      const size = pngSize(s.full);
+      if (size === null) return false;
+      const long = Math.max(size.width, size.height);
+      const short = Math.min(size.width, size.height);
+      return long <= 1440 && short >= 800;
+    }),
+    'a screenshot is not a PNG, or its long side passes 1440, or its short side falls under 800',
   );
 
   const dashFiles = listFiles(join(first, 'dashboard'));
@@ -145,6 +168,18 @@ try {
       'insight median inside the board range',
       insights.median_implied_usd >= Math.min(...impliedValues) && insights.median_implied_usd <= Math.max(...impliedValues),
       'median implied value falls outside the board it summarizes',
+    );
+    const growthTotal = insights.growth.rising + insights.growth.falling + insights.growth.flat + insights.growth.unknown;
+    check('insight growth buckets add up', growthTotal === rows.length, `growth buckets sum to ${growthTotal} of ${rows.length} rows`);
+    check(
+      'insight chain counts are sane',
+      insights.chains_spanned >= insights.top_chains.length && insights.top_chains.every((c) => c.rows >= 1 && c.rows <= rows.length),
+      'distinct chain count or a top-chain row count falls outside the board',
+    );
+    check(
+      'insight concentration inside its scales',
+      insights.top10_share_pct >= 0 && insights.top10_share_pct <= 100 && insights.concentration_hhi >= 0 && insights.concentration_hhi <= 10000,
+      'top-10 share or HHI falls outside 0-100 percent / 0-10000',
     );
   }
 } finally {

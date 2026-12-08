@@ -79,6 +79,31 @@ stated in the dashboard so a reader can recompute any row:
 and asserts the gate shape: identical bytes, 100-4000 ranked rows covering the
 watchlist, farm-step bounds, and caps on the dossier and screenshots.
 
+## Development
+
+The entry point is `main.ts`; the scoring model and its farm-plan derivation
+live in `lib/model.ts`, board statistics in `lib/insights.ts`, and the static
+page in `dashboard/`. The vendored `vendor/makefun-board.ts` writes the
+dossier exactly as the gate recomputes it and should be treated as read-only.
+
+```sh
+# Build the output the gate would grade, from a local copy of the snapshot.
+mkdir -p out
+MAKEFUN_OUTPUT_DIR=out node main.ts --input path/to/snapshot.json
+
+# Assert the gate shape locally: identical double run, board bounds,
+# watchlist coverage, farm-step bounds, and the size caps.
+node scripts/smoke.mjs --input path/to/snapshot.json
+```
+
+When the dashboard changes, retake the three screenshots at 1440x900 — the
+board, one protocol's detail drawer and a filtered view — into
+`screenshots/`, then rebuild so `dossier.json` matches the new captures.
+Before submitting, bundle the agent session transcripts from the repository
+with the make.fun kit CLI and run its `check` command against the bundle:
+the check verifies the transcript gate (presence, authorship share, run
+record) locally, so a failing bundle is fixed before it costs a submission.
+
 ## Limitations
 
 - Implied value is a stated model over one snapshot, not a price prediction

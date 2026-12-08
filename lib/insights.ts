@@ -53,6 +53,12 @@ export interface BoardInsights {
   median_implied_usd: number;
   fastest_growing_slug: string | null;
   fastest_falling_slug: string | null;
+  /** How many distinct chains the board's rows name in all, beyond the top list the panel prints. */
+  chains_spanned: number;
+  /** Share of the board's total implied value held by its ten strongest rows, per cent to one decimal. */
+  top10_share_pct: number;
+  /** Concentration of implied value: sum of squared row shares scaled to 0-10000, 10000 meaning one row holds all. */
+  concentration_hhi: number;
 }
 
 /** How many chains the panel names before it stops listing them. */
@@ -164,6 +170,34 @@ export function extremeSlug(rows: InsightsRow[], strongest: boolean): string | n
   return best === null ? null : best.slug;
 }
 
+/** How many distinct chains the rows name between them. */
+export function countChains(rows: InsightsRow[]): number {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const chain of row.chains) seen.add(chain);
+  }
+  return seen.size;
+}
+
+/** How concentrated the board's implied value is in its strongest rows. */
+export function shareConcentration(rows: InsightsRow[]): { top10_share_pct: number; hhi: number } {
+  let total = 0;
+  for (const row of rows) total += row.implied_value_usd;
+  if (total <= 0 || rows.length === 0) return { top10_share_pct: 0, hhi: 0 };
+  const ranked = rows.map((r) => r.implied_value_usd).sort((a, b) => b - a);
+  let top10 = 0;
+  for (const value of ranked.slice(0, 10)) top10 += value;
+  let squared = 0;
+  for (const value of ranked) {
+    const share = value / total;
+    squared += share * share;
+  }
+  return {
+    top10_share_pct: Math.round((top10 / total) * 1000) / 10,
+    hhi: Math.round(squared * 10000),
+  };
+}
+
 /** The board's summary: categories, chains, growth shape and concentration, from its own rows. */
 export function buildInsights(rows: InsightsRow[]): BoardInsights {
   let total = 0;
@@ -174,6 +208,7 @@ export function buildInsights(rows: InsightsRow[]): BoardInsights {
     implied.push(row.implied_value_usd);
     if (row.watchlist) watchlisted += 1;
   }
+  const concentration = shareConcentration(rows);
   return {
     categories: categoryStats(rows),
     top_chains: chainStats(rows),
@@ -184,5 +219,8 @@ export function buildInsights(rows: InsightsRow[]): BoardInsights {
     median_implied_usd: medianOf(implied),
     fastest_growing_slug: extremeSlug(rows, true),
     fastest_falling_slug: extremeSlug(rows, false),
+    chains_spanned: countChains(rows),
+    top10_share_pct: concentration.top10_share_pct,
+    concentration_hhi: concentration.hhi,
   };
 }
