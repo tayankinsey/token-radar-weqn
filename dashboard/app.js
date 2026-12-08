@@ -78,6 +78,9 @@
     var c = (p.category || '').toLowerCase();
     var name = p.name;
     if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'Supply $' + capital + ' of USDC to ' + name + ' on ' + chain + ' and keep the position open.';
+    if (c.indexOf('aggregator') >= 0) return 'Deposit $' + capital + ' into ' + name + "'s best-performing vault on " + chain + ' and keep the shares.';
+    if (c.indexOf('basis') >= 0) return 'Open a funded basis position through ' + name + ' on ' + chain + ' and keep both legs open for the window you chose.';
+    if (c.indexOf('option') >= 0) return 'Buy one small call option through ' + name + ' on ' + chain + ' and hold it to expiry or your target date.';
     if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'Provide $' + capital + ' of liquidity to ' + name + "'s main pool on " + chain + ' and keep the position open.';
     if (c.indexOf('bridge') >= 0) return 'Bridge $' + capital + ' of USDC to ' + chain + ' through ' + name + ' and use the bridged funds in its app.';
     if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return "Stake $" + capital + " of the chain's staking asset through " + name + ' and keep the receipt.';
@@ -105,7 +108,8 @@
       { text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', cost: 'about $2 of gas a week', time: '10 minutes a week' },
       { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
       { text: "Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
-      { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
+      { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' },
+      { text: "Once a month, re-check " + p.name + "'s own announcements and points balance before adding more capital.", cost: 'no fee to review, and never pay to check', time: '10 minutes a month' }
     ].map(stepText);
   }
 
@@ -117,12 +121,18 @@
     if (params.get('p')) state.selected = params.get('p');
     if (params.get('category')) state.category = params.get('category');
     if (params.get('w')) state.watchlistOnly = params.get('w') === '1';
+    if (params.get('t')) state.tab = params.get('t') === 'live' ? 'live' : 'pre-token';
+    if (params.get('s')) state.sort = params.get('s');
+    if (params.get('d')) state.dir = params.get('d') === '1' ? 1 : -1;
   }
   function writeHash() {
     var params = new URLSearchParams();
     if (state.q) params.set('q', state.q);
     if (state.category !== 'all') params.set('category', state.category);
     if (state.watchlistOnly) params.set('w', '1');
+    if (state.tab === 'live') params.set('t', 'live');
+    if (state.sort !== 'implied') params.set('s', state.sort);
+    if (state.dir !== -1) params.set('d', '1');
     if (state.selected) params.set('p', state.selected);
     var next = params.toString();
     if (next) window.history.replaceState(null, '', '#' + next);
@@ -190,8 +200,8 @@
       categories.map(function (c) { return el('option', { value: c, text: c, selected: c === state.category ? 'selected' : null }); })
     );
     select.addEventListener('change', function () { state.category = select.value; writeHash(); render(); });
-    var pre = el('button', { type: 'button', 'aria-pressed': state.tab === 'pre-token' ? 'true' : 'false', text: 'Pre-token', onclick: function () { state.tab = 'pre-token'; render(); } });
-    var live = el('button', { type: 'button', 'aria-pressed': state.tab === 'live' ? 'true' : 'false', text: 'Live token', onclick: function () { state.tab = 'live'; render(); } });
+    var pre = el('button', { type: 'button', 'aria-pressed': state.tab === 'pre-token' ? 'true' : 'false', text: 'Pre-token', onclick: function () { state.tab = 'pre-token'; writeHash(); render(); } });
+    var live = el('button', { type: 'button', 'aria-pressed': state.tab === 'live' ? 'true' : 'false', text: 'Live token', onclick: function () { state.tab = 'live'; writeHash(); render(); } });
     var watch = el('button', { type: 'button', class: 'toggle', 'aria-pressed': state.watchlistOnly ? 'true' : 'false', text: 'Watchlist only', onclick: function () { state.watchlistOnly = !state.watchlistOnly; writeHash(); render(); } });
     return el('div', { class: 'controls' },
       el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
@@ -204,7 +214,7 @@
 
   function sortHeader(key, label) {
     return el('th', { scope: 'col' },
-      el('button', { type: 'button', onclick: function () { if (state.sort === key) state.dir = -state.dir; else { state.sort = key; state.dir = -1; } render(); } },
+      el('button', { type: 'button', onclick: function () { if (state.sort === key) state.dir = -state.dir; else { state.sort = key; state.dir = -1; } writeHash(); render(); } },
         label,
         state.sort === key ? el('span', { 'aria-hidden': 'true', text: state.dir < 0 ? ' v' : ' ^' }) : null
       )
@@ -290,6 +300,36 @@
     );
   }
 
+  function insightsPanel() {
+    var box = DATA.insights;
+    if (!box) return el('section', { class: 'panel insights' });
+    var bySlug = {};
+    DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
+    function nameOf(slug) { return slug && bySlug[slug] ? bySlug[slug].name : 'n/a'; }
+    var catRows = box.categories.slice(0, 6).map(function (c) {
+      return el('div', { class: 'insight-row' },
+        el('span', null, el('b', { text: c.category }), el('span', { class: 'sub', text: ' · ' + c.rows + ' rows (' + c.watchlist_rows + ' watchlist, ' + c.early_rows + ' early)' })),
+        el('span', { class: 'num', text: fmtUsd(c.total_implied_usd) + ' implied' })
+      );
+    });
+    var chainText = box.top_chains.map(function (c) { return c.chain + ' (' + c.rows + ')'; }).join(', ');
+    var g = box.growth;
+    return el('section', { class: 'panel insights' },
+      el('h2', { text: 'Board at a glance' }),
+      el('p', { class: 'sub', text: 'Computed from the scored rows themselves: ' + box.watchlist_rows + ' watchlist rows, ' + box.early_rows + ' early rows, ' + fmtUsd(box.total_implied_usd) + ' total implied value, a median row at ' + fmtUsd(box.median_implied_usd) + '.' }),
+      el('div', { class: 'insight-grid' },
+        el('div', null, el('h3', { text: 'By category, total implied' }), catRows),
+        el('div', null,
+          el('h3', { text: 'Seven-day growth' }),
+          el('p', { text: g.rising + ' rising, ' + g.falling + ' falling, ' + g.flat + ' flat, ' + g.unknown + ' unreported.' }),
+          el('p', { text: 'Fastest riser: ' + nameOf(box.fastest_growing_slug) + '. Fastest faller: ' + nameOf(box.fastest_falling_slug) + '.' }),
+          el('h3', { text: 'Chains the board spans' }),
+          el('p', { text: chainText || 'No chain named.' })
+        )
+      )
+    );
+  }
+
   function modelPanel() {
     var m = DATA.model;
     return el('section', { class: 'panel model' },
@@ -341,6 +381,18 @@
         return el('li', null, el('b', { text: action }), el('span', { class: 'cost', text: tail }));
       }))
     ));
+    var list = sortedRows(rows());
+    var at = -1;
+    list.forEach(function (r, i) { if (r.slug === slug) at = i; });
+    if (at >= 0 && list.length > 1) {
+      var prev = list[Math.max(0, at - 1)];
+      var next = list[Math.min(list.length - 1, at + 1)];
+      dialog.appendChild(el('div', { class: 'detail-nav' },
+        el('button', { class: 'button', type: 'button', text: at === 0 ? '‹ Top of board' : '‹ ' + prev.name, disabled: at === 0 ? 'disabled' : null, onclick: function () { openDetail(prev.slug); } }),
+        el('span', { class: 'sub', text: 'Row ' + (at + 1) + ' of ' + list.length + ' shown' }),
+        el('button', { class: 'button', type: 'button', text: at === list.length - 1 ? 'Bottom of board ›' : next.name + ' ›', disabled: at === list.length - 1 ? 'disabled' : null, onclick: function () { openDetail(next.slug); } })
+      ));
+    }
     if (typeof dialog.showModal === 'function') {
       if (!dialog.open) dialog.showModal();
     } else {
@@ -355,7 +407,7 @@
     shell.appendChild(lede());
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
-    if (state.tab === 'pre-token') shell.appendChild(modelPanel());
+    if (state.tab === 'pre-token') { shell.appendChild(insightsPanel()); shell.appendChild(modelPanel()); }
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
     if (!dialog.isConnected) app.appendChild(dialog);
@@ -365,6 +417,14 @@
   readHash();
   render();
   window.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && dialog.open) dialog.close();
+    if (e.key === 'Escape' && dialog.open) { dialog.close(); return; }
+    if (!dialog.open || !state.selected) return;
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    var list = sortedRows(rows());
+    var at = -1;
+    list.forEach(function (r, i) { if (r.slug === state.selected) at = i; });
+    if (at < 0) return;
+    var to = e.key === 'ArrowRight' ? Math.min(list.length - 1, at + 1) : Math.max(0, at - 1);
+    if (to !== at) openDetail(list[to].slug);
   });
 })();

@@ -24,15 +24,18 @@ into the pre-token ranking.
   TVL, leaving out bridged, wrapped or staked products, exchange-prefixed
   names and versioned pools — the same exclusions the watchlist applies, so an
   early row records no token of its own.
-- **Farm plans**: six steps per protocol derived from its category, chains,
-  TVL and age — the qualifying action, the capital it takes, the gas and the
-  holding time, never a hand-written list of names.
+- **Farm plans**: seven steps per protocol derived from its category, chains,
+  TVL and age — the qualifying action, the capital it takes, the gas, the
+  holding time and a monthly review, never a hand-written list of names.
 
 ## Dashboard
 
 Static HTML/CSS/JS with no framework and no network calls: search, category
-filter, watchlist-only switch, sortable columns, a live-token view, and a
-detail drawer per protocol showing the model's own inputs and its farm plan.
+filter, watchlist-only switch, sortable columns, a live-token view, a
+board-at-a-glance summary computed from the scored rows, shareable filter
+state in the URL hash, and a detail drawer per protocol — with previous/next
+navigation and arrow-key support — showing the model's own inputs and its
+farm plan.
 
 ## Run locally
 
@@ -47,6 +50,44 @@ The grader mounts the sealed snapshot at `/input/snapshot.json` and reads
 `/output/`; locally `MAKEFUN_OUTPUT_DIR` stands in for `/output`. A run writes
 `board.json`, `data.js`, `dashboard/`, `screenshots/` and `dossier.json`, and
 two runs write the same bytes.
+
+## Model constants
+
+The ranking is one function with eight constants (`MODEL` in `lib/model.ts`),
+stated in the dashboard so a reader can recompute any row:
+
+| Constant | Value | Role |
+| --- | --- | --- |
+| `base_multiple` | 0.25 | Fraction of TVL the implied value starts from |
+| `growth_weight` | 0.5 | How strongly seven-day TVL growth moves the estimate |
+| `growth_floor` / `growth_cap` | -60 / +120 | Clamp on the growth reading, in per cent |
+| `maturity_floor` / `maturity_range` | 0.6 / 0.4 | Multiplier floor and span as a protocol ages |
+| `maturity_days` | 1095 | Age at which the maturity span is fully earned |
+| `unknown_age_days` | 365 | Age assumed when the snapshot records no listing date |
+
+## Output files
+
+| File | What the grader reads from it |
+| --- | --- |
+| `board.json` | The ranked rows: rank, implied value and farm steps per protocol |
+| `data.js` | The same board plus live-token rows and the insights summary, for the page |
+| `dashboard/` | The static page: `index.html`, `app.css`, `app.js` |
+| `screenshots/` | Board, detail and filtered captures of the page |
+| `dossier.json` | Screenshots plus dashboard source, byte-for-byte from `vendor/makefun-board.ts` |
+
+`node scripts/smoke.mjs --input <snapshot.json>` runs the entry twice locally
+and asserts the gate shape: identical bytes, 100-4000 ranked rows covering the
+watchlist, farm-step bounds, and caps on the dossier and screenshots.
+
+## Limitations
+
+- Implied value is a stated model over one snapshot, not a price prediction
+  and not a prediction that a token will ever launch.
+- "No token" means the snapshot's DefiLlama record carries no market cap,
+  CoinGecko id or symbol; a protocol can still have a token that record misses.
+- Farm steps are generic qualifying actions sized from the protocol's own
+  category, chain, TVL and age. They are a starting plan, not financial advice,
+  and the protocol's own pages govern what actually counts.
 
 ## License
 

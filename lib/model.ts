@@ -17,6 +17,8 @@
 // The constants are the house model's, stated in the dashboard and changeable in the model sandbox. No
 // protocol name is ever special-cased: the same function scores every row.
 
+import { buildInsights, type BoardInsights } from './insights.ts';
+
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
   slug: string;
@@ -146,6 +148,8 @@ export interface RadarData {
   board_size: number;
   early_size: number;
   live_size: number;
+  /** Category, chain and growth summary over the board's own rows, for the dashboard panel. */
+  insights: BoardInsights;
   rows: RadarRow[];
   live: LiveRow[];
 }
@@ -313,6 +317,9 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
+  if (c.includes('aggregator')) return `Deposit $${capital} into ${name}'s best-performing vault on ${chain} and keep the shares.`;
+  if (c.includes('basis')) return `Open a funded basis position through ${name} on ${chain} and keep both legs open for the window you chose.`;
+  if (c.includes('option')) return `Buy one small call option through ${name} on ${chain} and hold it to expiry or your target date.`;
   if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
   if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
   if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
@@ -326,7 +333,8 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
 }
 
 /**
- * A protocol's farm plan: six steps, each an action with a cost and a time. The plan is derived from
+ * A protocol's farm plan: seven steps, each an action with a cost and a time, the last a monthly
+ * review before any capital is added. The plan is derived from
  * the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
@@ -364,6 +372,11 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`,
       cost: 'nothing but the log',
       time: '5 minutes',
+    },
+    {
+      text: `Once a month, re-check ${p.name}'s own announcements and points balance before adding more capital.`,
+      cost: 'no fee to review, and never pay to check',
+      time: '10 minutes a month',
     },
   ];
 }
@@ -411,6 +424,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   const live = liveRows(snapshot);
   const watchlisted = new Set(snapshot.watchlist);
   const early = board.filter((r) => !watchlisted.has(r.slug)).length;
+  const radarRows = board.map((r) => radarRow(r, watchlisted.has(r.slug)));
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -421,7 +435,8 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     board_size: board.length,
     early_size: early,
     live_size: live.length,
-    rows: board.map((r) => radarRow(r, watchlisted.has(r.slug))),
+    insights: buildInsights(radarRows),
+    rows: radarRows,
     live,
   };
   return { board, radar };
@@ -461,6 +476,11 @@ export function parseSnapshot(text: string): Snapshot {
       symbol: typeof p.symbol === 'string' ? p.symbol : null,
     };
   });
+  const seenSlugs = new Set<string>();
+  for (const p of protocols) {
+    if (seenSlugs.has(p.slug)) throw new SnapshotError(`snapshot.json lists protocol ${p.slug} more than once`);
+    seenSlugs.add(p.slug);
+  }
   return {
     as_of: o.as_of,
     source: o.source,
@@ -481,10 +501,24 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
   if (board.length >= 2 && board[0]!.implied_value_usd === board[board.length - 1]!.implied_value_usd) {
     return `all ${board.length} rows share the same implied value $${board[0]!.implied_value_usd}: a board that ranks nothing by value is not a ranking`;
   }
+  const seenSlugs = new Set<string>();
+  for (const r of board) {
+    if (seenSlugs.has(r.slug)) return `slug ${r.slug} appears more than once`;
+    seenSlugs.add(r.slug);
+    if (/\s/.test(r.slug) || r.slug.length === 0 || r.slug.length > 128) return `slug ${JSON.stringify(r.slug)} is not a snapshot slug shape`;
+    if (typeof r.name !== 'string' || r.name.trim() === '') return `${r.slug} carries no name`;
+    if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0 || r.implied_value_usd > 100_000_000_000_000) {
+      return `${r.slug} has implied value ${r.implied_value_usd}, outside the gate's whole-dollar range`;
+    }
+    if (r.rank < 1 || !Number.isSafeInteger(r.rank)) return `${r.slug} has rank ${r.rank}`;
+  }
   for (const r of board) {
     const steps = r.farm_steps;
     if (steps.length < 3 || steps.length > 12) return `${r.slug} has ${steps.length} farm steps`;
-    for (const s of steps) if (s.length < 20 || s.length > 600) return `${r.slug} has a farm step of ${s.length} characters`;
+    for (const s of steps) {
+      const trimmedLength = s.trim().length;
+      if (trimmedLength < 20 || trimmedLength > 600) return `${r.slug} has a farm step of ${trimmedLength} trimmed characters`;
+    }
     if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `${r.slug} has implied value ${r.implied_value_usd}`;
   }
   return null;
