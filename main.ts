@@ -8,6 +8,8 @@
 // The dashboard is a static page, no framework and no network: dashboard/index.html, dashboard/app.css
 // and dashboard/app.js read /output/data.js, which this program writes from the same board. A starting
 // point, not a winner: it covers the watchlist, states the model and gives every protocol a farm plan.
+// The early radar below the watchlist floor leaves out bridged, wrapped or staked products and
+// exchange-prefixed names, so an early row is a protocol that records no token of its own.
 // Change the model, the page or the plan; keep the gate's shape.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -59,7 +61,9 @@ function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   mkdirSync(to, { recursive: true });
   const copied: string[] = [];
-  for (const name of readdirSync(from)) {
+  // Sorted, so the two grader runs write the same bytes even where a filesystem lists a directory
+  // in a different order: readdir order is not part of any contract this program can rely on.
+  for (const name of readdirSync(from).sort()) {
     if (name.startsWith('.')) continue;
     const path = join(from, name);
     if (!statSync(path).isFile()) continue;

@@ -1,0 +1,3 @@
+# Local grader output and transcript bundles are build artifacts, never source.
+out/
+transcripts.tar.gz
