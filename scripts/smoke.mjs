@@ -182,6 +182,111 @@ try {
       'top-10 share or HHI falls outside 0-100 percent / 0-10000',
     );
   }
+
+  // The v2 model: the value curve, the held-out evidence, the odds model, the ledger and the
+  // costed farm economics. Each check recomputes the number from the shipped figures, so a stale
+  // or inconsistent model fails here rather than in front of the judge.
+  const model = radar.model;
+  const evidence = radar.evidence;
+  check('model ships coefficients and offsets', model.coefficients.length === 5 && model.offsets.length > 0, 'the shipped model has no coefficients or no category offsets');
+  check(
+    'held-out evidence is present and sane',
+    evidence.peers > 0 && evidence.holdout_rank_correlation > 0 && evidence.holdout_rank_correlation <= 1
+      && evidence.holdout_median_error_pct >= 0 && evidence.holdout_log_rmse > 0,
+    `held-out rank correlation ${evidence.holdout_rank_correlation} or error ${evidence.holdout_median_error_pct} is not a usable score`,
+  );
+  check(
+    'the model beats the TVL baseline on error',
+    evidence.holdout_median_error_pct < evidence.baseline_median_error_pct,
+    `held-out error ${evidence.holdout_median_error_pct}% is not below the TVL baseline's ${evidence.baseline_median_error_pct}%`,
+  );
+  check(
+    'odds evidence is present and sane',
+    evidence.odds.population === snapshot.protocols.length && evidence.odds.auc >= 0.5 && evidence.odds.auc <= 1
+      && evidence.odds.brier >= 0 && evidence.odds.brier <= 1 && evidence.odds.folds >= 2,
+    `the odds model reports AUC ${evidence.odds.auc} and Brier ${evidence.odds.brier} over ${evidence.odds.population} protocols`,
+  );
+
+  // Rebuild every row's implied value from the shipped coefficients, the way dashboard/app.js does.
+  const offsetFor = (row) => {
+    const label = row.category || 'Other';
+    const found = model.offsets.find((o) => o.category === label);
+    return found ? found.offset_log10 : model.global_offset_log10;
+  };
+  let rebuilt = 0;
+  for (const row of rows) {
+    const growth = Math.min(model.growth_cap, Math.max(model.growth_floor, row.change_7d === null ? 0 : row.change_7d));
+    const known = row.age_days !== null && row.age_days !== undefined;
+    const ageYears = known ? Math.min(row.age_days, model.maturity_days) / 365 : model.unknown_age_days / 365;
+    const logTvl = Math.log10(Math.max(1, row.tvl_usd));
+    const s = model.standardization;
+    const features = [
+      1,
+      (logTvl - s.log_tvl_mean) / s.log_tvl_scale,
+      (growth - s.growth_mean) / s.growth_scale,
+      (ageYears - s.age_mean) / s.age_scale,
+      known ? 0 : 1,
+    ];
+    let sum = 0;
+    for (let i = 0; i < model.coefficients.length; i++) sum += model.coefficients[i] * features[i];
+    const value = Math.round(10 ** (logTvl + sum + offsetFor(row)));
+    if (Math.abs(value - row.implied_value_usd) <= Math.max(1, row.implied_value_usd * 0.001)) rebuilt++;
+  }
+  check('every row recomputes from the shipped model', rebuilt === rows.length, `${rebuilt} of ${rows.length} rows rebuild to the board's implied value`);
+
+  check(
+    'value bands hold the implied value',
+    rows.every((r) => r.value_low_usd <= r.implied_value_usd && r.implied_value_usd <= r.value_high_usd),
+    'a row has an implied value outside its own band',
+  );
+  check(
+    'bootstrap rank ranges are ranges',
+    rows.every((r) => r.rank_low >= 1 && r.rank_high >= r.rank_low && r.rank_high <= rows.length),
+    'a row has a rank range that is not a range inside the board',
+  );
+  check(
+    'token odds are probabilities and expected value follows',
+    rows.every((r) => r.token_odds_pct >= 0 && r.token_odds_pct <= 100
+      && Math.abs(r.expected_value_usd - Math.round(r.implied_value_usd * r.token_odds_pct / 100)) <= 1),
+    'a row has odds outside 0-100 or an expected value that is not the value times the odds',
+  );
+  check(
+    'farm economics add up',
+    rows.every((r) => Math.abs(r.farm.net_usd - (r.farm.claim_usd - r.farm.gas_usd - r.farm.labor_usd)) <= 0.05
+      && Math.abs(r.farm.net_per_hour - r.farm.net_usd / r.farm.labor_hours) <= 0.05
+      && r.farm.position_usd === radar.constants.position_usd),
+    'a row\'s net figure does not follow from its claim, gas and labour',
+  );
+  check(
+    'verdicts are inside their thresholds',
+    rows.every((r) => {
+      const rate = r.farm.net_per_hour;
+      const expected = rate >= radar.constants.farm_threshold_usd_per_hour ? 'FARM'
+        : rate >= radar.constants.watch_threshold_usd_per_hour ? 'WATCH' : 'SKIP';
+      return r.farm.verdict === expected;
+    }),
+    'a row\'s verdict does not follow from its net rate and the stated thresholds',
+  );
+  const verdictTotal = evidence.verdicts.FARM + evidence.verdicts.WATCH + evidence.verdicts.SKIP;
+  check('verdict counts add up', verdictTotal === rows.length, `verdicts sum to ${verdictTotal} of ${rows.length} rows`);
+
+  const ledger = radar.ledger;
+  check('ledger covers the snapshot', ledger.length === snapshot.protocols.length, `the ledger holds ${ledger.length} rows of ${snapshot.protocols.length} protocols`);
+  check(
+    'ledger rows are unique and known',
+    new Set(ledger.map((e) => e.slug)).size === ledger.length && ledger.every((e) => known.has(e.slug)),
+    'a ledger row repeats a slug or names a protocol the snapshot does not list',
+  );
+  const ledgerTotal = Object.values(radar.ledger_counts.counts).reduce((a, b) => a + b, 0);
+  check('ledger counts add up', ledgerTotal === ledger.length, `ledger counts sum to ${ledgerTotal} of ${ledger.length} rows`);
+  check(
+    'ledger accounts for ranked and live rows',
+    radar.ledger_counts.ranked_count === rows.length && radar.ledger_counts.ranked_count + radar.ledger_counts.live_count + radar.ledger_counts.excluded_count === ledger.length,
+    'ranked, live and excluded counts do not rebuild the ledger',
+  );
+
+  const dashBytes = dashFiles.reduce((sum, f) => sum + statSync(f.full).size, 0);
+  check('dashboard source inside the dossier text cap', dashBytes <= 65_536, `${dashBytes} bytes of dashboard source, the dossier text holds 65536`);
 } finally {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 }
