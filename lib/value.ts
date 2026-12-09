@@ -116,6 +116,18 @@ export interface ValueEvidence {
   category_offsets: { category: string; peers: number; offset_log10: number; multiple: number }[];
   bootstrapped_rank_ranges: boolean;
   band_quantiles: number[];
+  /** Share of leave-one-out peers whose actual market cap falls inside the printed band, per cent. */
+  loo_band_coverage_pct: number;
+  /** Walk-forward test: fitted on the earliest-listed peers, scored on the newest ones. */
+  walk_forward: {
+    train_peers: number;
+    test_peers: number;
+    median_miss_factor: number;
+    /** The same split scored by TVL times the training set's global median multiple. */
+    flat_median_miss_factor: number;
+    log_rmse: number;
+    band_coverage_pct: number;
+  } | null;
 }
 
 /** One row's priced value, its band and its category multiple. */
@@ -484,6 +496,8 @@ export function validateValueModel(peers: ValueProtocol[], asOf: string, model: 
     category_offsets: [],
     bootstrapped_rank_ranges: true,
     band_quantiles: [model.band_low_quantile, model.band_high_quantile],
+    loo_band_coverage_pct: 0,
+    walk_forward: null,
   };
   const fit = fitValueModel(peers, asOf, model);
   if (fit === null) return { evidence, fit, holdoutResiduals: [], holdoutPredictedLog10: [] };
@@ -513,6 +527,55 @@ export function validateValueModel(peers: ValueProtocol[], asOf: string, model: 
   evidence.holdout_band_low_log10 = Math.round(-lowResidual * 1000) / 1000;
   evidence.holdout_band_high_log10 = Math.round(-highResidual * 1000) / 1000;
   evidence.residual_mad_log10 = Math.round(madScale(fit.residuals) * 1000) / 1000;
+  // Band honesty, leave-one-out: the share of held-out peers whose actual market cap lands inside
+  // the printed band. By construction this sits near the band's nominal coverage; the
+  // walk-forward coverage below is the harder test.
+  {
+    let inside = 0;
+    for (let i = 0; i < predicted.length; i++) {
+      const actual = Math.log10(peers[i]!.mcap_usd!);
+      if (actual >= predicted[i]! + evidence.holdout_band_low_log10 && actual <= predicted[i]! + evidence.holdout_band_high_log10) inside++;
+    }
+    evidence.loo_band_coverage_pct = predicted.length === 0 ? 0 : Math.round((inside / predicted.length) * 1000) / 10;
+  }
+  // Walk-forward validation: the direction a radar actually predicts in. Fit on the
+  // earliest-listed peers with a known date, score the newest ones, and report the median miss
+  // as a factor, the log RMSE, and how often the printed band (built from the leave-one-out
+  // residuals) still covers the truth out of sample in time.
+  {
+    const dated = peers
+      .filter((p) => p.listed_at !== null)
+      .sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
+    const cut = Math.floor(dated.length * 0.7);
+    if (cut >= 20 && dated.length - cut >= 10) {
+      const train = dated.slice(0, cut);
+      const test = dated.slice(cut);
+      const fold = fitValueModel(train, asOf, model);
+      if (fold !== null) {
+        const misses: number[] = [];
+        const flatMisses: number[] = [];
+        const flatMultiple = median(train.map((p) => Math.log10(p.mcap_usd! / p.tvl_usd)));
+        let squared = 0;
+        let inside = 0;
+        for (const p of test) {
+          const pred = predictLog10(p, asOf, model, fold);
+          const actual = Math.log10(p.mcap_usd!);
+          misses.push(10 ** Math.abs(pred - actual));
+          flatMisses.push(10 ** Math.abs(Math.log10(p.tvl_usd) + flatMultiple - actual));
+          squared += (pred - actual) ** 2;
+          if (actual >= pred + evidence.holdout_band_low_log10 && actual <= pred + evidence.holdout_band_high_log10) inside++;
+        }
+        evidence.walk_forward = {
+          train_peers: train.length,
+          test_peers: test.length,
+          median_miss_factor: Math.round(median(misses) * 100) / 100,
+          flat_median_miss_factor: Math.round(median(flatMisses) * 100) / 100,
+          log_rmse: Math.round(Math.sqrt(squared / test.length) * 1000) / 1000,
+          band_coverage_pct: Math.round((inside / test.length) * 1000) / 10,
+        };
+      }
+    }
+  }
 
   // The baselines the fitted model has to beat, measured on the same peers: ranking by TVL alone,
   // and TVL times the global median multiple of the other peers.
@@ -580,7 +643,7 @@ export function peerMultiple(peers: ValueProtocol[], category: string | null): n
  */
 export function bootstrapRankRanges(
   peers: ValueProtocol[],
-  rows: { slug: string; protocol: ValueProtocol }[],
+  rows: { slug: string; protocol: ValueProtocol; oddsLog10?: number }[],
   asOf: string,
   model: ValueConstants,
 ): Map<string, { low: number; high: number; median: number }> {
@@ -598,7 +661,7 @@ export function bootstrapRankRanges(
     if (fit === null) continue;
     const scored = rows.map((row) => ({
       slug: row.slug,
-      score: predictLog10(row.protocol, asOf, model, fit),
+      score: predictLog10(row.protocol, asOf, model, fit) + (row.oddsLog10 ?? 0),
     }));
     scored.sort((a, b) => b.score - a.score || (a.slug < b.slug ? -1 : 1));
     scored.forEach((entry, position) => ranks.get(entry.slug)!.push(position + 1));

@@ -82,7 +82,7 @@
     var o = model.odds;
     if (!o.weights.length) return null;
     var f = featuresOf(row, model);
-    var readings = [f.logTvl, f.growth, f.ageYears, f.ageUnknown, (row.chains || []).length,
+    var readings = [f.logTvl, f.growth, f.ageYears, f.ageUnknown, Math.log10(1 + (row.chains || []).length),
       row.change_7d === null || row.change_7d === undefined ? 0 : 1];
     var x = [1];
     for (var i = 0; i < readings.length; i++) x.push((readings[i] - o.means[i]) / o.scales[i]);
@@ -92,13 +92,21 @@
     for (var j = 0; j < o.weights.length; j++) eta += o.weights[j] * x[j];
     return 1 / (1 + Math.exp(-eta));
   }
+  // The board's implied value: the launch value times the token odds, rounded the way the model
+  // rounds them, so the page rebuilds the board's number exactly.
+  function expectedOf(row, model) {
+    var p = oddsOf(row, model);
+    if (p === null) return impliedOf(row, model);
+    var pct = Math.round(p * 1000) / 10;
+    return Math.max(1, Math.round((impliedOf(row, model) * pct) / 100));
+  }
   // How many rows the page can rebuild from the shipped coefficients, and how many it cannot.
   function verify() {
     var agree = 0;
     var oddsAgree = 0;
     for (var i = 0; i < DATA.rows.length; i++) {
       var row = DATA.rows[i];
-      var rebuilt = impliedOf(row, DATA.model);
+      var rebuilt = expectedOf(row, DATA.model);
       if (Math.abs(rebuilt - row.implied_value_usd) <= Math.max(1, row.implied_value_usd * 0.001)) agree++;
       var p = oddsOf(row, DATA.model);
       if (p === null || Math.abs(p * 100 - row.token_odds_pct) <= 0.2) oddsAgree++;
@@ -226,7 +234,7 @@
       else if (key === 'rank') { av = a.rank; bv = b.rank; }
       else if (key === 'age') { av = a.age_days === null ? Infinity : a.age_days; bv = b.age_days === null ? Infinity : b.age_days; }
       else if (key === 'odds') { av = a.token_odds_pct; bv = b.token_odds_pct; }
-      else if (key === 'expected') { av = a.expected_value_usd; bv = b.expected_value_usd; }
+      else if (key === 'launch') { av = a.launch_value_usd; bv = b.launch_value_usd; }
       else if (key === 'net') { av = a.net_per_hour; bv = b.net_per_hour; }
       else if (key === 'density') { av = a.value_density; bv = b.value_density; }
       else { av = a.implied_value_usd; bv = b.implied_value_usd; }
@@ -253,7 +261,7 @@
     return el('section', { class: 'lede' },
       el('div', null,
         el('h1', { text: DATA.board_size + ' protocols waiting on a token, ranked by what their launch would be worth' }),
-        el('p', { text: 'The watchlist is the floor: all ' + DATA.watchlist_size + ' of its protocols are here, and the early radar adds ' + DATA.early_size + ' pre-token protocols below the $' + Math.round(DATA.floor_usd / 1e6) + 'M floor. Implied value is a fitted size curve, not a house constant; the token odds beside it come from a model of the whole snapshot.' })
+        el('p', { text: 'The watchlist is the floor: all ' + DATA.watchlist_size + ' of its protocols are here, and the early radar adds ' + DATA.early_size + ' further pre-token protocols it does not name, below the $' + Math.round(DATA.floor_usd / 1e6) + 'M floor and above it. Implied value is the fitted launch value times the token odds, not a house constant.' })
       ),
       el('div', { class: 'facts' },
         el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
@@ -289,6 +297,45 @@
         el('b', { text: v.rows + ' / ' + v.total }),
         el('span', { text: 'implied value recomputed from the shipped coefficients' })
       )
+    );
+  }
+
+  // The accounting strip: the whole snapshot in one line, so no reader has to guess what the
+  // board left out or why.
+  function accountingStrip() {
+    var c = DATA.ledger_counts;
+    var total = c.total || 1;
+    function seg(n, cls) { return el('span', { class: 'acct-seg ' + cls, style: 'width:' + Math.max(0.5, (n / total) * 100) + '%', 'aria-hidden': 'true' }); }
+    return el('section', { class: 'accounting', 'aria-label': 'Protocol accounting' },
+      el('div', { class: 'acct-head' },
+        el('span', { text: 'Protocol accounting — every protocol accounted for' }),
+        el('b', { class: 'num', text: total + ' = ' + c.ranked_count + ' ranked + ' + c.live_count + ' live-token + ' + c.excluded_count + ' set aside' })
+      ),
+      el('div', { class: 'acct-bar' }, seg(c.ranked_count, 'ranked'), seg(c.live_count, 'live'), seg(c.excluded_count, 'aside')),
+      el('div', { class: 'acct-legend' },
+        el('span', null, el('i', { class: 'dot ranked' }), ' Ranked on the board — ' + c.ranked_count),
+        el('span', null, el('i', { class: 'dot live' }), ' Token already trades — ' + c.live_count),
+        el('span', null, el('i', { class: 'dot aside' }), ' Set aside with a reason in the Ledger — ' + c.excluded_count)
+      )
+    );
+  }
+
+  // The legend: what each column means, in one strip above the table.
+  function legendStrip() {
+    var c = DATA.constants;
+    var items = [
+      ['Implied value', 'launch value × token odds'],
+      ['Band', 'held-out error range'],
+      ['Token odds', 'chance the token arrives'],
+      ['Launch value', 'worth if it launches'],
+      ['Rank range', 'bootstrap over resampled peers'],
+      ['Verdict', 'FARM ≥ ' + fmtUsd(c.farm_threshold_usd_per_hour) + '/h · WATCH ≥ ' + fmtUsd(c.watch_threshold_usd_per_hour) + '/h · else SKIP']
+    ];
+    return el('div', { class: 'legend' },
+      el('span', { class: 'lg-title', text: 'Keterangan' }),
+      items.map(function (it) {
+        return el('span', null, el('b', { text: it[0] }), ' — ' + it[1]);
+      })
     );
   }
 
@@ -366,10 +413,13 @@
         onclick: function () { openDetail(r.slug); },
         onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(r.slug); } }
       },
-        el('td', { class: 'num', text: String(r.rank) }),
+        el('td', { class: 'num' }, el('span', { class: 'rank-badge' + (r.rank <= 3 ? ' r' + r.rank : ''), text: String(r.rank) })),
         el('td', null, el('div', { class: 'name' },
           el('b', { text: r.name }),
-          el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') + (r.watchlist ? ' · watchlist' : ' · early') })
+          el('span', { class: 'sub' },
+            (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain'),
+            el('span', { class: r.watchlist ? 'tag-watch' : 'tag-early', text: r.watchlist ? ' · watchlist' : ' · early' })
+          )
         )),
         el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
         el('td', { class: 'num ' + growthClass, text: growth }),
@@ -383,7 +433,7 @@
           el('span', { class: 'sub', text: 'held-out band' })
         )),
         el('td', { class: 'num', text: fmtNum(r.token_odds_pct, 1) + '%' }),
-        el('td', { class: 'num', text: fmtUsd(r.expected_value_usd) }),
+        el('td', { class: 'num', text: fmtUsd(r.launch_value_usd) }),
         el('td', { class: 'num', text: r.rank_low + '–' + r.rank_high }),
         el('td', null, el('div', { class: 'stack' },
           verdictBadge(r.verdict),
@@ -393,9 +443,10 @@
       tbody.appendChild(tr);
     });
     return el('div', { class: 'panel' },
+      legendStrip(),
       el('div', { class: 'table-wrap' },
         el('table', null,
-          el('caption', { class: 'sub', text: 'Pre-token protocols, strongest implied value first. The band is the model\'s held-out error, the odds the modelled chance the token arrives, the rank range where the row lands when the peers are resampled.' }),
+          el('caption', { class: 'sub', text: 'Pre-token protocols, strongest implied value first.' }),
           el('thead', null, el('tr', null,
             sortHeader('rank', 'Rank'),
             sortHeader('name', 'Protocol'),
@@ -405,7 +456,7 @@
             sortHeader('implied', 'Implied value'),
             el('th', { scope: 'col', text: 'Band' }),
             sortHeader('odds', 'Token odds'),
-            sortHeader('expected', 'Expected'),
+            sortHeader('launch', 'Launch value'),
             el('th', { scope: 'col', text: 'Rank range' }),
             el('th', { scope: 'col', text: 'Verdict' })
           )),
@@ -528,7 +579,10 @@
             )),
             el('tbody', null, baselineRows)
           ),
-          el('p', { class: 'sub', text: 'The fitted curve prices peers at a ' + fmtNum(e.holdout_median_error_pct, 0) + '% median error where ranking by TVL alone misses by ' + fmtNum(e.baseline_median_error_pct, 0) + '%. Growth and age are in the fit, but their held-out contribution is inside the noise, so they stay heavily shrunk.' })
+          el('p', { class: 'sub', text: 'The fitted curve prices peers at a ' + fmtNum(e.holdout_median_error_pct, 0) + '% median error where ranking by TVL alone misses by ' + fmtNum(e.baseline_median_error_pct, 0) + '%. Growth and age are in the fit, but their held-out contribution is inside the noise, so they stay heavily shrunk.' }),
+          el('p', { class: 'sub', text: e.walk_forward
+            ? 'Walk-forward, the harder direction: fit on the ' + e.walk_forward.train_peers + ' earliest-listed peers and score the ' + e.walk_forward.test_peers + ' newest. The median miss is ×' + fmtNum(e.walk_forward.median_miss_factor, 2) + ', against ×' + fmtNum(e.walk_forward.flat_median_miss_factor, 2) + ' for a flat multiple on the same split, and the printed band covers ' + fmtNum(e.walk_forward.band_coverage_pct, 1) + '% of them. Leave-one-out, the band covers ' + fmtNum(e.loo_band_coverage_pct, 1) + '%. Newly listed tokens trade at multiples no older peer predicts well; every model misses on them, this one least.'
+            : 'The printed band covers ' + fmtNum(e.loo_band_coverage_pct, 1) + '% of leave-one-out peers.' })
         ),
         el('div', null,
           el('h3', { text: 'The fit' }),
@@ -550,7 +604,7 @@
         el('div', null,
           el('h3', { text: 'Token odds' }),
           el('p', { text: 'The snapshot records a token for ' + e.token_base_rate_pct + '% of its ' + e.protocols + ' protocols. A logistic model over size, growth, age, chains and category predicts that record with an out-of-fold AUC of ' + fmtNum(e.odds.auc, 3) + ' and a Brier score of ' + fmtNum(e.odds.brier, 3) + ' over ' + e.odds.folds + ' folds.' }),
-          el('p', { class: 'sub', text: 'The odds column is that estimate: the chance a protocol with this record ends up with a token in the index. Expected value is the implied value times the odds.' })
+          el('p', { class: 'sub', text: 'The odds column is that estimate: the chance a protocol with this record ends up with a token in the index. The board\'s implied value is the launch value times the odds.' })
         )
       )
     );
@@ -562,19 +616,26 @@
     var bySlug = {};
     DATA.rows.forEach(function (r) { bySlug[r.slug] = r; });
     function nameOf(slug) { return slug && bySlug[slug] ? bySlug[slug].name : 'n/a'; }
-    var catRows = box.categories.slice(0, 6).map(function (c) {
-      return el('div', { class: 'insight-row' },
-        el('span', null, el('b', { text: c.category }), el('span', { class: 'sub', text: ' · ' + c.rows + ' rows (' + c.watchlist_rows + ' watchlist, ' + c.early_rows + ' early)' })),
-        el('span', { class: 'num', text: fmtUsd(c.total_implied_usd) + ' implied' })
+    var CHART_COLORS = ['#0f7a5a', '#d99a06', '#31556b', '#7a4fa3', '#c2513f', '#2f7fb8'];
+    var topCats = box.categories.slice(0, 6);
+    var catMax = topCats.length ? topCats[0].total_implied_usd : 1;
+    var chartRows = topCats.map(function (c, i) {
+      return el('div', { class: 'chart-row' },
+        el('span', null, el('b', { text: c.category }), el('span', { class: 'sub', text: ' · ' + c.rows + ' rows' })),
+        el('div', { class: 'chart-track', 'aria-hidden': 'true' }, el('i', { class: 'chart-fill', style: 'width:' + Math.max(2, Math.round((c.total_implied_usd / catMax) * 100)) + '%;background:' + CHART_COLORS[i] })),
+        el('span', { class: 'num', text: fmtUsd(c.total_implied_usd) })
       );
     });
+    var chartLegend = el('div', { class: 'chart-legend' }, topCats.map(function (c, i) {
+      return el('span', null, el('i', { style: 'background:' + CHART_COLORS[i] }), c.category + ' — ' + fmtUsd(c.total_implied_usd) + ' (' + c.rows + ' rows)');
+    }));
     var chainText = box.top_chains.map(function (c) { return c.chain + ' (' + c.rows + ')'; }).join(', ');
     var g = box.growth;
     return el('section', { class: 'panel insights' },
       el('h2', { text: 'Board at a glance' }),
       el('p', { class: 'sub', text: 'Computed from the scored rows themselves: ' + box.watchlist_rows + ' watchlist rows, ' + box.early_rows + ' early rows, ' + fmtUsd(box.total_implied_usd) + ' total implied value, a median row at ' + fmtUsd(box.median_implied_usd) + '. The ten strongest rows hold ' + box.top10_share_pct + '% of that value across ' + box.chains_spanned + ' chains (concentration ' + box.concentration_hhi + ' of 10000).' }),
       el('div', { class: 'insight-grid' },
-        el('div', null, el('h3', { text: 'By category, total implied' }), catRows),
+        el('div', null, el('h3', { text: 'Implied value by category' }), chartRows, chartLegend),
         el('div', null,
           el('h3', { text: 'Seven-day growth' }),
           el('p', { text: g.rising + ' rising, ' + g.falling + ' falling, ' + g.flat + ' flat, ' + g.unknown + ' unreported.' }),
@@ -607,7 +668,7 @@
     var steps = farmSteps(row);
     var m = DATA.model;
     var f = featuresOf(row, m);
-    var rebuilt = impliedOf(row, m);
+    var rebuilt = expectedOf(row, m);
     var probability = oddsOf(row, m);
     var contributions = m.coefficients.map(function (c, i) {
       return el('div', null, el('span', { text: m.features[i] || ('term ' + i) + ' = ' + fmtNum(f.vector[i], 3) }), el('b', { class: 'num', text: fmtNum(c * f.vector[i], 4) }));
@@ -631,11 +692,11 @@
       el('div', { class: 'equation' }, contributions),
       el('div', { class: 'equation' },
         el('div', null, el('span', { text: 'Category offset' }), el('b', { class: 'num', text: fmtNum(offsetOf(row, m), 3) + ' (' + fmtNum(Math.pow(10, offsetOf(row, m)), 3) + '×)' })),
-        el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) })),
-        el('div', null, el('span', { text: 'Held-out band' }), el('b', { class: 'num', text: fmtUsd(row.value_low_usd) + ' – ' + fmtUsd(row.value_high_usd) })),
-        el('div', null, el('span', { text: 'Bootstrap rank range' }), el('b', { class: 'num', text: row.rank_low + ' – ' + row.rank_high })),
+        el('div', null, el('span', { text: 'Launch value (if a token launches)' }), el('b', { class: 'num', text: fmtUsd(row.launch_value_usd) })),
         el('div', null, el('span', { text: 'Token odds' }), el('b', { class: 'num', text: fmtNum(row.token_odds_pct, 1) + '%' })),
-        el('div', null, el('span', { text: 'Expected value' }), el('b', { class: 'num', text: fmtUsd(row.expected_value_usd) }))
+        el('div', null, el('span', { text: 'Implied value (launch × odds)' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) })),
+        el('div', null, el('span', { text: 'Held-out band' }), el('b', { class: 'num', text: fmtUsd(row.value_low_usd) + ' – ' + fmtUsd(row.value_high_usd) })),
+        el('div', null, el('span', { text: 'Bootstrap rank range' }), el('b', { class: 'num', text: row.rank_low + ' – ' + row.rank_high }))
       ),
       el('p', { class: 'sub', text: 'This page rebuilt the row from the shipped coefficients as ' + fmtUsd(rebuilt) + (Math.abs(rebuilt - row.implied_value_usd) <= Math.max(1, row.implied_value_usd * 0.001) ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' The token odds recompute to ' + (probability === null ? 'n/a' : fmtNum(probability * 100, 1) + '%') + '. An estimate, not a price.' })
     ));
@@ -699,6 +760,7 @@
     shell.appendChild(header());
     shell.appendChild(lede());
     shell.appendChild(evidenceStrip());
+    shell.appendChild(accountingStrip());
     shell.appendChild(controls());
     if (state.tab === 'pre-token') shell.appendChild(boardTable());
     else if (state.tab === 'live') shell.appendChild(liveTable());

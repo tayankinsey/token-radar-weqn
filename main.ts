@@ -7,11 +7,12 @@
 //
 // The dashboard is a static page, no framework and no network: dashboard/index.html, dashboard/app.css
 // and dashboard/app.js read /output/data.js, which this program writes from the same board. The page
-// states the model's held-out evidence, the token odds it fitted on the whole snapshot, the ledger
-// that accounts for every protocol, and a detail view that rebuilds each row's arithmetic from the
-// shipped coefficients. The early radar below the watchlist floor leaves out bridged, wrapped or
-// staked products and exchange-prefixed names, so an early row is a protocol that records no token
-// of its own. Change the model, the page or the plan; keep the gate's shape.
+// states the model's held-out evidence (leave-one-out and walk-forward), the token odds it fitted on
+// the whole snapshot, the ledger that accounts for every protocol, and a detail view that rebuilds
+// each row's arithmetic from the shipped coefficients. The board ranks by expected value — the fitted
+// launch value times the token odds. The early radar leaves out bridged, wrapped or staked products
+// and exchange-prefixed names, so an early row is a protocol that records no token of its own.
+// Change the model, the page or the plan; keep the gate's shape.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json

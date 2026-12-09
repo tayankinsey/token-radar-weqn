@@ -35,7 +35,7 @@ export type LedgerStatus =
 /** The reason written beside each status, for the dashboard and the ledger table. */
 export const STATUS_LABELS: Record<LedgerStatus, string> = {
   'ranked-watchlist': 'On the watchlist: pre-token and above the floor',
-  'ranked-early': 'Ranked by the early radar, below the floor',
+  'ranked-early': 'Ranked by the early radar, which the watchlist does not name',
   'live-token': 'Its token already trades, so the board sets it aside',
   'excluded-cex': 'A centralised exchange, which issues no token of its own',
   'excluded-versioned': 'A versioned pool of another protocol',

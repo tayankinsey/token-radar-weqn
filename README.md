@@ -6,11 +6,10 @@
 
 A token launch radar for make.fun's `token-radar-01` bounty. It reads the sealed
 DefiLlama snapshot, ranks the protocols that record no token by an implied value
-fitted on the snapshot's own trading peers, scores each row's odds of ever
-getting a token, costs every farm position, and gives every ranked protocol a
-concrete farm plan with costs and times. Protocols whose token already trades
-are set aside in a separate live view with their market caps, never mixed into
-the pre-token ranking.
+— the fitted launch value times the modelled token odds — and gives every ranked
+protocol a concrete farm plan with costs and times. Protocols whose token already
+trades are set aside in a separate live view with their market caps, never mixed
+into the pre-token ranking.
 
 ## How the ranking works
 
@@ -21,29 +20,37 @@ the pre-token ranking.
   category offset shrunk toward the global median by how few peers a category
   holds. The features are the standardised log10 TVL, the clamped seven-day TVL
   growth, the years the protocol has been tracked and whether that date is on
-  record. One stated function scores every row; no protocol name is
-  special-cased, and the dashboard rebuilds every row from the shipped
-  coefficients and says so when its number disagrees with the board.
+  record. That fit prices the launch. The board's implied value is the launch
+  value times the token odds, so the ranking runs on expected value. One stated
+  function scores every row; no protocol name is special-cased, and the dashboard
+  rebuilds every row from the shipped coefficients and says so when its number
+  disagrees with the board.
 - **Held-out evidence**: every peer is re-priced by a model fitted without it.
   On this snapshot that reaches a rank correlation of **0.412** with a **89.7%**
-  median error, against **306.5%** for ranking by TVL alone and **88.3%** for a
-  flat global multiple. Growth and age are in the fit, but their held-out
-  contribution is inside the noise, so they stay heavily shrunk; the page says
-  that rather than claiming they carry the signal.
+  median error, against **306.5%** for ranking by TVL alone, and the printed
+  band covers **79.8%** of held-out peers. Walk-forward — fit on the 60
+  earliest-listed peers, scored on the 27 newest — the median miss is **×4.60**
+  against ×5.00 for a flat multiple on the same split, with **74.1%** band
+  coverage: newly listed tokens trade at multiples no older peer predicts well,
+  and the panel says so next to the flat baseline. Growth and age are in the
+  fit, but their held-out contribution is inside the noise, so they stay heavily
+  shrunk; the page says that rather than claiming they carry the signal.
 - **Value band and rank range**: the low and high ends of every row's band are
-  the 10th and 90th percentiles of the held-out error, and the rank range is
-  where the row lands when the peers are resampled and the model refitted.
+  the 10th and 90th percentiles of the held-out error (scaled by the odds), and
+  the rank range is where the row lands when the peers are resampled and the
+  model refitted.
 - **Token odds**: `lib/odds.ts` fits an L2-regularised logistic model on all
   758 protocols, whose label is the snapshot's own record of whether a protocol
-  has a token (54.9% do). Out of fold it reaches an AUC of **0.771** and a
-  Brier score of **0.194**. The odds column is that estimate; expected value is
-  the implied value times the odds.
+  has a token (54.9% do). Out of fold it reaches an AUC of **0.777** and a
+  Brier score of **0.192**. The odds column is that estimate; the implied value
+  is the launch value times the odds.
 - **Watchlist first**: every protocol on the snapshot's watchlist is on the
   board. The dashboard can filter down to those rows alone.
-- **Early radar**: below the watchlist floor, pre-token protocols are added by
-  TVL, leaving out bridged, wrapped or staked products, exchange-prefixed
-  names and versioned pools — the same exclusions the watchlist applies, so an
-  early row records no token of its own.
+- **Early radar**: every other rankable pre-token protocol the watchlist does
+  not name — below the watchlist floor and above it — leaving out bridged,
+  wrapped or staked products, exchange-prefixed names and versioned pools — the
+  same exclusions the watchlist applies, so an early row records no token of its
+  own. On this snapshot that is 158 further protocols, for a 198-row board.
 - **Farm plans and economics**: seven steps per protocol derived from its
   category, chains, TVL and age — the qualifying action, the capital it takes,
   the gas, the holding time and a monthly review, never a hand-written list of
@@ -87,7 +94,7 @@ dashboard, so a reader can recompute any row:
 
 | Constant | Value | Role |
 | --- | --- | --- |
-| `ridge_lambda` | 800 | Ridge penalty on every fitted term but the intercept |
+| `ridge_lambda` | 800 | Ridge penalty on every fitted value term but the intercept |
 | `huber_delta` | 1.345 | Robustness threshold; one wild peer cannot drag the fit |
 | `category_shrinkage` | 16 | Pseudo-peers a category offset is shrunk by toward the global median |
 | `growth_floor` / `growth_cap` | -60 / +120 | Clamp on the growth reading, in per cent |

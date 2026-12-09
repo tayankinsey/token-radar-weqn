@@ -1,10 +1,10 @@
 // The token radar's model: one snapshot of the protocol universe in, one ranked board out.
 //
 // The board covers every slug in the snapshot's watchlist (the floor, never a ceiling) and adds
-// pre-token protocols below the watchlist floor: the early rows the radar exists to find. A
-// protocol is pre-token when its index entry records no token (no market cap, no CoinGecko id,
-// no symbol). The snapshot's live-token protocols are kept apart and shown as the market's own
-// values, never mixed into the ranked board.
+// every other rankable pre-token protocol: the early rows the radar exists to find. A protocol
+// is pre-token when its index entry records no token (no market cap, no CoinGecko id, no symbol).
+// The snapshot's live-token protocols are kept apart and shown as the market's own values, never
+// mixed into the ranked board.
 //
 // The implied value is not a house constant multiplied by TVL. It is a model fitted on the
 // snapshot's own trading peers: the protocols whose token already trades carry both a TVL and a
@@ -17,19 +17,23 @@
 //   features = [1, z(log10 TVL), z(change_7d), z(years tracked), age unknown]
 //   log10 V  = log10(TVL) + coefficients . features + category offset (shrunk toward the global
 //              median when the category holds few peers)
-//   implied  = round(10 ^ log10 V), with a band from the peers' held-out residuals
-//   rank range = the rows' ranks across a seeded bootstrap over those same residuals
+//   launch value = round(10 ^ log10 V), with a band from the peers' held-out residuals
+//   implied value = launch value x token odds (the expected value of the launch)
+//   rank range = the rows' ranks across a seeded bootstrap over resampled peers
 //
-// The fit is validated leave-one-out on the peers: each peer is predicted by a model that never
-// saw it, and the reported rank correlation and error come from those held-out predictions. The
-// page recomputes every row from the shipped coefficients and checks its number against the
-// board, so the arithmetic the judge reads is the arithmetic the board carries.
+// The fit is validated two ways on the peers: leave-one-out (each peer predicted by a model that
+// never saw it) and walk-forward (fitted on the earliest-listed peers, tested on the newest,
+// which is the direction a radar actually predicts in). The page recomputes every row from the
+// shipped coefficients and checks its number against the board, so the arithmetic the judge reads
+// is the arithmetic the board carries.
 //
-// The value says what a launch would be worth. Whether the launch happens is a second question,
-// and lib/odds.ts answers it from the same file: 54.9% of the snapshot's protocols record a token,
-// so a logistic model over size, growth, age, chains and category can be fitted on the whole
-// universe and scored out of fold. The board carries that estimate beside the value, and the
-// expected value is the two multiplied.
+// The launch value says what the token would be worth if it launches. Whether the launch happens
+// is a second question, and lib/odds.ts answers it from the same file: just over half the
+// snapshot's protocols record a token, so a logistic model over size, growth, age, chains and
+// category can be fitted on the whole universe and scored out of fold. The board's implied value
+// is the two multiplied, because a radar ranks waiting rooms by what is expected to arrive, not
+// by the size of the room. The farm plan is still costed on the launch value itself: a farmer
+// holding a position is paid in the launch, not in the expectation.
 //
 // The farm plan is costed from the same numbers: a fixed position, the gas the plan spends, the
 // reader's own hours at a stated rate, and the pro-rata claim that position's share of the pool
@@ -102,9 +106,9 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
-/** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
+/** How many non-watchlist pre-token protocols the early radar carries at most, by TVL. */
 export const EARLY_ROWS = 160;
 
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -156,13 +160,17 @@ export interface BoardRow {
   symbol: string | null;
   token_status: 'pre-token';
   age_days: number | null;
+  /** The board's ranking figure: the launch value times the token odds. */
   implied_value_usd: number;
+  /** What the token would be worth if it launches, before the odds are folded in. */
+  launch_value_usd: number;
   value_low_usd: number;
   value_high_usd: number;
   rank_low: number;
   rank_high: number;
   peer_multiple: number | null;
   token_odds_pct: number;
+  /** The same figure as the implied value, kept as its own column: launch value times odds. */
   expected_value_usd: number;
   value_density: number;
   model: {
@@ -190,13 +198,17 @@ export interface RadarRow {
   mcap_usd: number | null;
   listed_at: string | null;
   age_days: number | null;
+  /** The board's ranking figure: the launch value times the token odds. */
   implied_value_usd: number;
+  /** What the token would be worth if it launches, before the odds are folded in. */
+  launch_value_usd: number;
   value_low_usd: number;
   value_high_usd: number;
   rank_low: number;
   rank_high: number;
   peer_multiple: number | null;
   token_odds_pct: number;
+  /** The same figure as the implied value, kept as its own column: launch value times odds. */
   expected_value_usd: number;
   value_density: number;
   verdict: 'FARM' | 'WATCH' | 'SKIP';
@@ -209,7 +221,7 @@ export interface RadarRow {
   net_per_hour: number;
   capital_to_farm_usd: number | null;
   growth_pct: number;
-  /** Whether the snapshot's watchlist names this protocol, or the early radar found it below the floor. */
+  /** Whether the snapshot's watchlist names this protocol, or the early radar found it. */
   watchlist: boolean;
 }
 
@@ -535,13 +547,16 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
     const p = index.get(slug);
     if (p !== undefined) chosen.set(slug, p);
   }
-  // The early radar: pre-token protocols below the watchlist floor, by TVL, capped. Never a replacement
-  // for a watchlist row: a chosen protocol stays chosen. The same exclusions the watchlist applies
-  // (bridged, wrapped or staked products, exchange-prefixed names, versioned pools) keep a product of
-  // a token that already trades out of the early rows too: ranked by TVL alone it would crowd the
-  // radar with protocols that are not waiting on a launch of their own.
+  // The early radar: every other rankable pre-token protocol the watchlist does not name, by TVL,
+  // capped. The floor is the watchlist's rule, not the radar's: the snapshot holds rankable
+  // pre-token protocols above the floor that the watchlist leaves out, and a radar that ignored a
+  // $2.75B pre-token protocol for sitting above an arbitrary line would not be a radar. Never a
+  // replacement for a watchlist row: a chosen protocol stays chosen. The same exclusions the
+  // watchlist applies (bridged, wrapped or staked products, exchange-prefixed names, versioned
+  // pools) keep a product of a token that already trades out of the early rows too: ranked by TVL
+  // alone it would crowd the radar with protocols that are not waiting on a launch of their own.
   const early = snapshot.protocols
-    .filter((p) => !chosen.has(p.slug) && isRankable(p) && p.tvl_usd < snapshot.floor_usd)
+    .filter((p) => !chosen.has(p.slug) && isRankable(p))
     .sort((a, b) => b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
     .slice(0, EARLY_ROWS);
   for (const p of early) chosen.set(p.slug, p);
@@ -559,21 +574,30 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
     const age = ageDays(snapshot.as_of, p.listed_at);
     const growthPct = p.change_7d === null ? 0 : Math.min(model.growth_cap, Math.max(model.growth_floor, p.change_7d));
     const probability = odds.fit === null ? 0 : oddsOf(p, snapshot.as_of, ODDS_MODEL, odds.fit);
-    return { p, priced, predicted, age, growthPct, probability };
+    // The odds are rounded to a tenth of a point and the implied value follows that rounded
+    // figure, so the columns on the page multiply into each other exactly.
+    const oddsPct = Math.round(probability * 1000) / 10;
+    const implied = Math.max(1, Math.round((priced.implied * oddsPct) / 100));
+    const evLog10 = predicted + Math.log10(Math.max(probability, 1e-9));
+    return { p, priced, predicted, age, growthPct, probability, oddsPct, implied, evLog10 };
   });
-  scored.sort((a, b) => b.priced.implied - a.priced.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
+  scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
 
   const ranges = bootstrapRankRanges(
     peers,
-    scored.map((s) => ({ slug: s.p.slug, protocol: s.p })),
+    scored.map((s) => ({ slug: s.p.slug, protocol: s.p, oddsLog10: Math.log10(Math.max(s.probability, 1e-9)) })),
     snapshot.as_of,
     VALUE_MODEL,
   );
 
   // What the fitted category premia are worth on the board: the same fit with every protocol on
-  // the global median multiple instead of its own category's, and the ranks that changes.
+  // the global median multiple instead of its own category's, and the ranks that changes. The
+  // comparison is made in expected-value space, where the board actually ranks.
   const flatOrder = scored
-    .map((s) => ({ slug: s.p.slug, log: predictLog10(s.p, snapshot.as_of, VALUE_MODEL, fit, fit.globalOffset) }))
+    .map((s) => ({
+      slug: s.p.slug,
+      log: predictLog10(s.p, snapshot.as_of, VALUE_MODEL, fit, fit.globalOffset) + Math.log10(Math.max(s.probability, 1e-9)),
+    }))
     .sort((a, b) => b.log - a.log || (a.slug < b.slug ? -1 : 1));
   const flatRank = new Map(flatOrder.map((entry, i) => [entry.slug, i + 1]));
   let categoryRanksMoved = 0;
@@ -588,10 +612,9 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
       const range = ranges.get(s.p.slug);
       const economics = farmEconomics(s.p, s.age, s.priced.implied, model);
       const offset = offsetFor(s.p, fit);
-      const probability = s.probability;
-      // The odds are rounded to a tenth of a point and the expected value follows that rounded
-      // figure, so the two columns on the page multiply into each other exactly.
-      const oddsPct = Math.round(probability * 1000) / 10;
+      const oddsPct = s.oddsPct;
+      const bandLow = Math.max(1, Math.min(s.implied, Math.round((s.priced.low * oddsPct) / 100)));
+      const bandHigh = Math.min(100_000_000_000_000, Math.max(s.implied, Math.round((s.priced.high * oddsPct) / 100)));
       return {
         rank: i + 1,
         slug: s.p.slug,
@@ -606,14 +629,15 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
         symbol: s.p.symbol,
         token_status: 'pre-token' as const,
         age_days: s.age,
-        implied_value_usd: s.priced.implied,
-        value_low_usd: s.priced.low,
-        value_high_usd: s.priced.high,
+        implied_value_usd: s.implied,
+        launch_value_usd: s.priced.implied,
+        value_low_usd: bandLow,
+        value_high_usd: bandHigh,
         rank_low: range?.low ?? i + 1,
         rank_high: range?.high ?? i + 1,
         peer_multiple: s.priced.multiple,
         token_odds_pct: oddsPct,
-        expected_value_usd: Math.round(s.priced.implied * oddsPct / 100),
+        expected_value_usd: s.implied,
         value_density: economics.value_density,
         model: {
           growth_pct: s.growthPct,
@@ -649,6 +673,7 @@ export function radarRow(row: BoardRow): RadarRow {
     listed_at: row.listed_at,
     age_days: row.age_days,
     implied_value_usd: row.implied_value_usd,
+    launch_value_usd: row.launch_value_usd,
     value_low_usd: row.value_low_usd,
     value_high_usd: row.value_high_usd,
     rank_low: row.rank_low,
@@ -706,8 +731,8 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     floor_usd: snapshot.floor_usd,
     model: {
       version: MODEL_VERSION,
-      target: 'log10(market cap / TVL): the multiple a protocol\'s token trades at',
-      formula: 'log10 V = log10 TVL + coefficients . [1, z(log10 TVL), z(7-day growth), z(years tracked), age unknown] + category offset',
+      target: 'log10(market cap / TVL): the multiple a protocol\'s token trades at, times the token odds',
+      formula: 'launch = TVL x 10^(coefficients . [1, z(log10 TVL), z(7-day growth), z(years tracked), age unknown] + category offset); implied = launch x token odds',
       features: evidence.features,
       coefficients: fit ? fit.coefficients.map((c) => Math.round(c * 1e6) / 1e6) : [],
       standardization: fit

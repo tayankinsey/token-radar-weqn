@@ -207,13 +207,17 @@ try {
     `the odds model reports AUC ${evidence.odds.auc} and Brier ${evidence.odds.brier} over ${evidence.odds.population} protocols`,
   );
 
-  // Rebuild every row's implied value from the shipped coefficients, the way dashboard/app.js does.
+  // Rebuild every row from the shipped coefficients, the way dashboard/app.js does: the launch
+  // value from the size curve, the token odds from the shipped logistic weights, and the implied
+  // value as the two multiplied.
   const offsetFor = (row) => {
     const label = row.category || 'Other';
     const found = model.offsets.find((o) => o.category === label);
     return found ? found.offset_log10 : model.global_offset_log10;
   };
+  const sigmoid = (x) => (x >= 0 ? 1 / (1 + Math.exp(-x)) : Math.exp(x) / (1 + Math.exp(x)));
   let rebuilt = 0;
+  let oddsRebuilt = 0;
   for (const row of rows) {
     const growth = Math.min(model.growth_cap, Math.max(model.growth_floor, row.change_7d === null ? 0 : row.change_7d));
     const known = row.age_days !== null && row.age_days !== undefined;
@@ -229,10 +233,28 @@ try {
     ];
     let sum = 0;
     for (let i = 0; i < model.coefficients.length; i++) sum += model.coefficients[i] * features[i];
-    const value = Math.round(10 ** (logTvl + sum + offsetFor(row)));
-    if (Math.abs(value - row.implied_value_usd) <= Math.max(1, row.implied_value_usd * 0.001)) rebuilt++;
+    const launch = Math.round(10 ** (logTvl + sum + offsetFor(row)));
+    const o = model.odds;
+    const readings = [logTvl, growth, ageYears, known ? 0 : 1, Math.log10(1 + row.chains.length), row.change_7d === null ? 0 : 1];
+    const label = row.category || 'Other';
+    const x = [1, ...readings.map((v, i) => (v - o.means[i]) / o.scales[i]), ...o.categories.map((c) => (label === c ? 1 : 0))];
+    let eta = 0;
+    for (let i = 0; i < o.weights.length; i++) eta += o.weights[i] * x[i];
+    const pct = Math.round(sigmoid(eta) * 1000) / 10;
+    const implied = Math.max(1, Math.round((launch * pct) / 100));
+    if (Math.abs(implied - row.implied_value_usd) <= Math.max(1, row.implied_value_usd * 0.001)) rebuilt++;
+    if (Math.abs(pct - row.token_odds_pct) <= 0.2) oddsRebuilt++;
   }
   check('every row recomputes from the shipped model', rebuilt === rows.length, `${rebuilt} of ${rows.length} rows rebuild to the board's implied value`);
+  check('every row\'s token odds recompute', oddsRebuilt === rows.length, `${oddsRebuilt} of ${rows.length} rows rebuild to the board's token odds`);
+  check(
+    'walk-forward evidence is present and sane',
+    evidence.walk_forward !== null && evidence.walk_forward.test_peers > 0
+      && evidence.walk_forward.median_miss_factor >= 1 && evidence.walk_forward.flat_median_miss_factor >= 1
+      && evidence.walk_forward.band_coverage_pct >= 0 && evidence.walk_forward.band_coverage_pct <= 100
+      && evidence.loo_band_coverage_pct >= 0 && evidence.loo_band_coverage_pct <= 100,
+    'the walk-forward numbers are missing or outside their scales',
+  );
 
   check(
     'value bands hold the implied value',
@@ -245,10 +267,11 @@ try {
     'a row has a rank range that is not a range inside the board',
   );
   check(
-    'token odds are probabilities and expected value follows',
+    'token odds are probabilities and implied value follows',
     rows.every((r) => r.token_odds_pct >= 0 && r.token_odds_pct <= 100
-      && Math.abs(r.expected_value_usd - Math.round(r.implied_value_usd * r.token_odds_pct / 100)) <= 1),
-    'a row has odds outside 0-100 or an expected value that is not the value times the odds',
+      && r.expected_value_usd === r.implied_value_usd
+      && Math.abs(r.implied_value_usd - Math.max(1, Math.round((r.launch_value_usd * r.token_odds_pct) / 100))) <= 1),
+    'a row has odds outside 0-100 or an implied value that is not the launch value times the odds',
   );
   check(
     'farm economics add up',

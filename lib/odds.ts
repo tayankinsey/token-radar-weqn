@@ -43,7 +43,7 @@ export interface OddsConstants {
 }
 
 export const ODDS_MODEL: OddsConstants = {
-  ridge_lambda: 4,
+  ridge_lambda: 2,
   folds: 5,
   max_iterations: 50,
   tolerance: 1e-9,
@@ -86,7 +86,7 @@ export const ODDS_FEATURE_NAMES: string[] = [
   'z(7-day TVL growth)',
   'z(years tracked)',
   'age unknown',
-  'z(chains)',
+  'z(log10(1 + chains))',
   'growth recorded',
 ];
 
@@ -120,7 +120,7 @@ function rawReadings(p: OddsProtocol, asOf: string, model: OddsConstants): numbe
     growth,
     ageYears,
     ageKnown === 1 ? 0 : 1,
-    p.chains.length,
+    Math.log10(1 + p.chains.length),
     p.change_7d === null ? 0 : 1,
   ];
 }
