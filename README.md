@@ -65,13 +65,21 @@ into the pre-token ranking.
 
 ## Dashboard
 
-Static HTML/CSS/JS with no framework and no network calls: search, category
-and verdict filters, a watchlist-only switch, sortable columns, tabs for the
-pre-token board, the live-token view and the full ledger, an evidence strip
-that states the model's held-out scores, a board-at-a-glance summary computed
-from the scored rows, shareable filter state in the URL hash, and a detail
-drawer per protocol — with previous/next navigation and arrow-key support —
-showing the row's arithmetic term by term and its farm plan.
+Static HTML/CSS/JS with no framework and no network calls: a section navigation
+(Overview, Radar, Watchlist, Live token set, Methodology, Compare), search,
+category and verdict filters, one-click quick-filter chips (Top confidence,
+Lower risk, Rising momentum, High implied value, Watchlist, RWA), a sort
+selector (implied value, confidence, TVL, 7d momentum, risk first), a
+watchlist-only switch, sortable columns, a three-step onboarding strip, tabs
+for the pre-token board, the live-token view and the full ledger, a per-row
+Quick insight popup (why it is ranked, main signal, main risk, confidence,
+next farm action, with Save and Compare), a compare tray with CSV export and a
+watchlist JSON export, an evidence strip that states the model's held-out
+scores, a board-at-a-glance summary with a colored category chart and legend
+computed from the scored rows, shareable filter state in the URL hash, and a
+detail drawer per protocol — At a glance cards, a labeled score-breakdown bar
+set, previous/next navigation and arrow-key support — showing the row's
+arithmetic term by term and its farm plan.
 
 ## Run locally
 
@@ -142,9 +150,10 @@ MAKEFUN_OUTPUT_DIR=out node main.ts --input path/to/snapshot.json
 node scripts/smoke.mjs --input path/to/snapshot.json
 ```
 
-When the dashboard changes, retake the three screenshots at 1440x900 — the
-board, one protocol's detail drawer and a filtered view — into
-`screenshots/`, then rebuild so `dossier.json` matches the new captures.
+When the dashboard changes, retake the four screenshots — the board, one
+protocol's detail drawer with its score breakdown, a quick-filtered view and a
+narrow (mobile-layout) view with a Quick insight open — into `screenshots/`, then
+rebuild so `dossier.json` matches the new captures.
 Before submitting, bundle the agent session transcripts from the repository
 with the make.fun kit CLI and run its `check` command against the bundle:
 the check verifies the transcript gate (presence, authorship share, run
