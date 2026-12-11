@@ -187,11 +187,11 @@ MAKEFUN_OUTPUT_DIR=out node main.ts --input path/to/snapshot.json
 node scripts/smoke.mjs --input path/to/snapshot.json
 ```
 
-When the dashboard changes, retake the four screenshots — `hero-board.png`
+When the dashboard changes, retake the four screenshots — `1-hero-board.png`
 (the decision cockpit, model-edge strip and top of the board in one desktop
-viewport), `insight-detail.png` (a detail drawer showing the range bar,
-score breakdown and action economics), `filtered-analyst.png` (the analyst
-table with a quick filter active) and `mobile-radar.png` (a narrow view with
+viewport), `2-insight-detail.png` (a detail drawer showing the range bar,
+score breakdown and action economics), `3-filtered-analyst.png` (the analyst
+table with a quick filter active) and `4-mobile-radar.png` (a narrow view with
 the KPI summary and a Quick insight open) — into `screenshots/`, then rebuild
 so `dossier.json` matches the new captures.
 Before submitting, bundle the agent session transcripts from the repository
