@@ -104,8 +104,8 @@ Rising momentum, High implied value, Watchlist, RWA), a sort
 selector (implied value, confidence, TVL, 7d momentum, risk first), a
 watchlist-only switch, an analyst table mode (rank, protocol, category,
 chain, TVL, implied value, range, confidence, momentum, risk — dense on
-desktop, secondary columns dropped on narrow screens), sortable columns, a
-three-step onboarding strip, tabs for the pre-token board, the live-token
+desktop, secondary columns dropped on narrow screens), sortable columns,
+tabs for the pre-token board, the live-token
 view and the full ledger, a per-row Quick insight popup (why it is ranked,
 main signal, main risk, confidence, next farm action, with Save and
 Compare), a compare tray with CSV export and a watchlist JSON export, an
