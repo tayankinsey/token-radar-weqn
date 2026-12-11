@@ -4,12 +4,19 @@
 [![rank](https://make.fun/badge/token-radar-01/tayankinsey/token-radar-weqn/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/tayankinsey/token-radar-weqn/reward.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-A token launch radar for make.fun's `token-radar-01` bounty. It reads the sealed
-DefiLlama snapshot, ranks the protocols that record no token by an implied value
-— the fitted launch value times the modelled token odds — and gives every ranked
-protocol a concrete farm plan with costs and times. Protocols whose token already
-trades are set aside in a separate live view with their market caps, never mixed
-into the pre-token ranking.
+Token Launch Radar is a decision cockpit for finding and validating pre-token
+opportunities in make.fun's `token-radar-01` bounty. It reads the sealed
+DefiLlama snapshot, ranks the protocols that record no token by implied value —
+a Huber-robust fitted launch value times peer-derived token odds — and shows
+uncertainty on every row: a held-out value band and a bootstrap rank range,
+not just a point estimate. Every candidate carries its evidence (the arithmetic
+behind its number), an action-economics summary (capital, costs, main risk and
+what cancels the thesis), and a concrete farm plan with costs and times.
+Protocols whose token already trades are set aside in a separate live view with
+their market caps, never mixed into the pre-token ranking. The snapshot is
+offline by design — one sealed file, reproducible runs, the same bytes for
+every run — a deliberate choice for reproducibility and fair evaluation, not a
+hidden limitation.
 
 ## How the ranking works
 
@@ -63,23 +70,53 @@ into the pre-token ranking.
   ranked on the watchlist, ranked by the early radar, already trading, or left
   out for a reason that is written down — and the dashboard shows all of them.
 
+## What makes this different
+
+- **Decision cockpit first**: five KPI cards above the board — top implied
+  value, highest confidence (narrowest bootstrap rank range in the top 25),
+  rising momentum (strongest 7-day TVL change in the top 50), lower-risk
+  opportunity (best FARM net rate) and risk watch (widest range in the top
+  10) — each computed from the scored rows and opening that protocol's
+  detail on click, so the best candidate, its range, the most confident
+  name, the riser and the risk are readable in five seconds.
+- **Model edge in the open**: a strip under the cockpit states the four
+  things that separate the ranking — the robust Huber size curve, peer
+  token odds, confidence ranges on every row, and the evidence-first farm
+  plan — with the shipped evidence numbers (peer count, AUC, band coverage)
+  interpolated from the model, and tooltips carrying the detail.
+- **Uncertainty as a feature**: every board row and detail drawer shows the
+  point estimate inside its held-out low–high band as a range bar with a
+  marker, the band in text, a bootstrap rank range, and a deterministic
+  confidence call (high confidence / stable range vs wide range).
+- **Action before evidence**: each detail drawer leads with an Action
+  economics card — stage, capital at the standard position and to reach
+  the farm rate, expected claim, costs, supporting evidence, main risk
+  and what cancels the thesis — all from the row's own fields; where a
+  field is unreported it says so instead of inventing a number.
+
 ## Dashboard
 
 Static HTML/CSS/JS with no framework and no network calls: a section navigation
-(Overview, Radar, Watchlist, Live token set, Methodology, Compare), search,
-category and verdict filters, one-click quick-filter chips (Top confidence,
-Lower risk, Rising momentum, High implied value, Watchlist, RWA), a sort
+(Overview, Radar, Watchlist, Live token set, Methodology, Compare), a decision
+cockpit with five KPI cards and a model-edge strip, search, category and
+verdict filters, one-click quick-filter chips (Top confidence, Lower risk,
+Rising momentum, High implied value, Watchlist, RWA), a sort
 selector (implied value, confidence, TVL, 7d momentum, risk first), a
-watchlist-only switch, sortable columns, a three-step onboarding strip, tabs
-for the pre-token board, the live-token view and the full ledger, a per-row
-Quick insight popup (why it is ranked, main signal, main risk, confidence,
-next farm action, with Save and Compare), a compare tray with CSV export and a
-watchlist JSON export, an evidence strip that states the model's held-out
-scores, a board-at-a-glance summary with a colored category chart and legend
-computed from the scored rows, shareable filter state in the URL hash, and a
-detail drawer per protocol — At a glance cards, a labeled score-breakdown bar
-set, previous/next navigation and arrow-key support — showing the row's
-arithmetic term by term and its farm plan.
+watchlist-only switch, an analyst table mode (rank, protocol, category,
+chain, TVL, implied value, range, confidence, momentum, risk — dense on
+desktop, secondary columns dropped on narrow screens), sortable columns, a
+three-step onboarding strip, tabs for the pre-token board, the live-token
+view and the full ledger, a per-row Quick insight popup (why it is ranked,
+main signal, main risk, confidence, next farm action, with Save and
+Compare), a compare tray with CSV export and a watchlist JSON export, an
+evidence strip that states the model's held-out scores, a board-at-a-glance
+summary with a colored category chart and legend computed from the scored
+rows, shareable filter state in the URL hash, and a detail drawer per
+protocol — At a glance cards, a labeled score-breakdown bar set, an
+implied-value range bar, an action-economics card, previous/next navigation
+and arrow-key support — showing the row's arithmetic term by term and its
+farm plan. Board rows carry a range bar with the point estimate marked
+inside its band and a confidence call beside the rank range.
 
 ## Run locally
 
@@ -150,10 +187,13 @@ MAKEFUN_OUTPUT_DIR=out node main.ts --input path/to/snapshot.json
 node scripts/smoke.mjs --input path/to/snapshot.json
 ```
 
-When the dashboard changes, retake the four screenshots — the board, one
-protocol's detail drawer with its score breakdown, a quick-filtered view and a
-narrow (mobile-layout) view with a Quick insight open — into `screenshots/`, then
-rebuild so `dossier.json` matches the new captures.
+When the dashboard changes, retake the four screenshots — `hero-board.png`
+(the decision cockpit, model-edge strip and top of the board in one desktop
+viewport), `insight-detail.png` (a detail drawer showing the range bar,
+score breakdown and action economics), `filtered-analyst.png` (the analyst
+table with a quick filter active) and `mobile-radar.png` (a narrow view with
+the KPI summary and a Quick insight open) — into `screenshots/`, then rebuild
+so `dossier.json` matches the new captures.
 Before submitting, bundle the agent session transcripts from the repository
 with the make.fun kit CLI and run its `check` command against the bundle:
 the check verifies the transcript gate (presence, authorship share, run
